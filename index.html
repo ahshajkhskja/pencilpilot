@@ -21,6 +21,7 @@
         .selected { background: #fff5d7 !important; border-style: dashed; }
         .locked { opacity: 0.4; pointer-events: none; }
         #engInput { font-size: 1.5rem; width: 80%; padding: 10px; border: 3px solid #222; margin: 15px 0; font-family: 'Architects Daughter'; text-align: center; pointer-events: auto; }
+        #timerDisp { font-size: 2rem; color: #ef4444; font-weight: bold; margin: 5px 0; }
     </style>
 </head>
 <body>
@@ -35,7 +36,7 @@
     <div id="mainMenu" class="menu">
         <h1 style="font-size: 2.5rem; margin: 0;">PENCIL PILOT</h1>
         <p>WALLET: <span id="walletDisp">0</span> | MAX LVL: <span id="maxLvlDisp">1</span></p>
-        <button class="btn" id="playBtn">PLAY LEVEL <span id="selectedLvlTxt">1</span></button>
+        <button class="btn" id="playBtn">PLAY LEVEL</button>
         <button class="btn" id="lvlMenuBtn">LEVELS</button>
         <button class="btn" id="shopBtn">SHOP</button>
     </div>
@@ -54,6 +55,7 @@
 
     <div id="bossMenu" class="menu hidden">
         <h2 style="color:red">COLLEGE CHECKPOINT</h2>
+        <div id="timerDisp">9s</div>
         <p id="engQuestion" style="font-size:1.1rem; font-weight:bold;"></p>
         <input type="text" id="engInput" placeholder="TYPE ANSWER..." autocomplete="off">
         <button class="btn" id="bossSubmitBtn">VERIFY</button>
@@ -78,12 +80,13 @@ const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 let w, h, player, trail, obstacles, items, coins;
 let gameState = 'MENU';
-let wallet = parseInt(localStorage.getItem('pp_coins_v3')) || 0;
-let unlockedSkins = JSON.parse(localStorage.getItem('pp_skins_v3')) || ['Classic'];
-let currentSkin = localStorage.getItem('pp_curSkin_v3') || 'Classic';
-let maxUnlockedLvl = parseInt(localStorage.getItem('pp_maxLvl_v3')) || 1;
-let selectedLvl = 1;
+let wallet = parseInt(localStorage.getItem('pp_coins_v4')) || 0;
+let unlockedSkins = JSON.parse(localStorage.getItem('pp_skins_v4')) || ['Classic'];
+let currentSkin = localStorage.getItem('pp_curSkin_v4') || 'Classic';
+let maxUnlockedLvl = parseInt(localStorage.getItem('pp_maxLvl_v4')) || 1;
+let selectedLvl = parseInt(localStorage.getItem('pp_selLvl_v4')) || 1;
 let lastQuestionDist = 0, frame = 0, currentAns = "", isPressed = false;
+let bossTimer = 0;
 
 const skins = {
     'Classic': { color: '#fbbf24', tip: '#ffdbac', price: 0 },
@@ -108,13 +111,30 @@ const collegeEng = [
     {q: "Someone who hates humanity?", a: "misanthrope"},
     {q: "Synonym of 'Meticulous'?", a: "thorough"},
     {q: "Represent abstract ideas?", a: "allegory"},
-    {q: "To study something in detail?", a: "analyze"}
+    {q: "To study something in detail?", a: "analyze"},
+    {q: "A person's life story?", a: "biography"},
+    {q: "Brief statement of main points?", a: "summary"},
+    {q: "Agreement between subjects and verbs?", a: "concord"},
+    {q: "Uncertain or open to interpretation?", a: "ambiguous"},
+    {q: "To hint at future events?", a: "foreshadow"},
+    {q: "Language of a specific group?", a: "jargon"},
+    {q: "Placement of two things together?", a: "juxtaposition"},
+    {q: "Giving human traits to objects?", a: "personification"},
+    {q: "The literal meaning of a word?", a: "denotation"},
+    {q: "Implied meaning of a word?", a: "connotation"},
+    {q: "Comparison without 'like' or 'as'?", a: "metaphor"},
+    {q: "A long speech by one person?", a: "monologue"},
+    {q: "Character's internal thoughts?", a: "soliloquy"},
+    {q: "To rewrite in your own words?", a: "paraphrase"},
+    {q: "The lesson of a story?", a: "moral"},
+    {q: "Highly concise or brief?", a: "laconic"},
+    {q: "Stubbornly refusing to change?", a: "obdurate"},
+    {q: "Lasting for a very short time?", a: "evanescent"}
 ];
 
 function initGame() {
     w = canvas.width = window.innerWidth;
     h = canvas.height = window.innerHeight;
-    
     player = { 
         x: 120, 
         y: h / 3, 
@@ -124,7 +144,6 @@ function initGame() {
         sharp: 100, 
         skin: skins[currentSkin] || skins['Classic'] 
     };
-    
     trail = []; 
     obstacles = []; 
     items = []; 
@@ -132,10 +151,8 @@ function initGame() {
     frame = 0;
     lastQuestionDist = 0;
     isPressed = false;
-    
     document.getElementById('walletDisp').innerText = wallet;
     document.getElementById('maxLvlDisp').innerText = maxUnlockedLvl;
-    document.getElementById('selectedLvlTxt').innerText = selectedLvl;
 }
 
 function startGame() {
@@ -158,7 +175,7 @@ function renderLevelGrid() {
         if(i <= maxUnlockedLvl) {
             d.onclick = () => { 
                 selectedLvl = i; 
-                document.getElementById('selectedLvlTxt').innerText = i;
+                saveData();
                 renderLevelGrid(); 
             };
         }
@@ -185,76 +202,87 @@ function openShop() {
 }
 
 function saveData() {
-    localStorage.setItem('pp_coins_v3', wallet);
-    localStorage.setItem('pp_skins_v3', JSON.stringify(unlockedSkins));
-    localStorage.setItem('pp_curSkin_v3', currentSkin);
-    localStorage.setItem('pp_maxLvl_v3', maxUnlockedLvl);
+    localStorage.setItem('pp_coins_v4', wallet);
+    localStorage.setItem('pp_skins_v4', JSON.stringify(unlockedSkins));
+    localStorage.setItem('pp_curSkin_v4', currentSkin);
+    localStorage.setItem('pp_maxLvl_v4', maxUnlockedLvl);
+    localStorage.setItem('pp_selLvl_v4', selectedLvl);
+}
+
+function decreaseLevel() {
+    selectedLvl = Math.max(1, selectedLvl - 1);
+    maxUnlockedLvl = Math.max(1, maxUnlockedLvl - 1);
+    saveData();
 }
 
 function checkEnglish() {
     let ans = document.getElementById('engInput').value.toLowerCase().trim();
     if(ans === currentAns) {
         gameState = 'PLAY';
-        lastQuestionDist = Math.floor(frame/10);
+        let currentDist = Math.floor(frame/10);
+        lastQuestionDist = currentDist;
         document.getElementById('bossMenu').classList.add('hidden');
         if('ontouchstart' in window || navigator.maxTouchPoints > 0) {
             document.getElementById('mobileControlBar').classList.remove('hidden');
         }
         player.sharp = 100;
-        if(Math.floor(frame/10) > selectedLvl * 500) {
+        if(currentDist >= selectedLvl * 300) {
             if(selectedLvl === maxUnlockedLvl) maxUnlockedLvl++;
+            selectedLvl++;
             saveData();
         }
     } else {
-        selectedLvl = Math.max(1, selectedLvl - 1);
-        maxUnlockedLvl = Math.max(1, maxUnlockedLvl - 1);
-        die("ACADEMIC FAILURE (-1 LVL)", true);
+        decreaseLevel();
+        die("WRONG ANSWER (-1 LVL)", true);
     }
 }
 
 function update() {
+    if(gameState === 'BOSS') {
+        bossTimer -= 1/60;
+        document.getElementById('timerDisp').innerText = Math.ceil(bossTimer) + "s";
+        if(bossTimer <= 0) {
+            decreaseLevel();
+            die("TIME EXPIRED (-1 LVL)", true);
+        }
+        return;
+    }
+    
     if(gameState !== 'PLAY') return;
     frame++;
     if(isPressed) player.vy += player.lift;
     player.vy += player.gravity;
     player.vy *= 0.98;
     player.y += player.vy;
-
     let limit = h - (document.getElementById('mobileControlBar').classList.contains('hidden') ? 0 : 140);
     if(player.y < 0 || player.y > limit) die("OUT OF BOUNDS");
-
     trail.push({ x: player.x, y: player.y });
     if(trail.length > 50) trail.shift();
-
     let speed = 4 + (selectedLvl * 0.6);
     if(frame % 80 === 0) obstacles.push({ x: w + 60, y: Math.random()*(limit-150), w: 50, h: 80 + Math.random()*120 });
     if(frame % 180 === 0) items.push({ x: w + 60, y: Math.random()*(limit-50) });
     if(frame % 40 === 0) coins.push({ x: w + 60, y: Math.random()*(limit-50) });
-
     obstacles.forEach((o, i) => {
         o.x -= speed;
         if(player.x+15 > o.x && player.x-15 < o.x+o.w && player.y+15 > o.y && player.y-15 < o.y+o.h) die("CRASHED");
         if(o.x < -100) obstacles.splice(i, 1);
     });
-
     items.forEach((it, i) => {
         it.x -= speed;
         if(Math.hypot(player.x-it.x, player.y-it.y) < 35) { player.sharp = Math.min(100, player.sharp+40); items.splice(i, 1); }
         if(it.x < -100) items.splice(i, 1);
     });
-
     coins.forEach((c, i) => {
         c.x -= speed;
         if(Math.hypot(player.x-c.x, player.y-c.y) < 35) { wallet++; coins.splice(i, 1); }
         if(c.x < -100) coins.splice(i, 1);
     });
-
     player.sharp -= 0.028;
     if(player.sharp <= 0) die("DULL TIP");
-
     let dist = Math.floor(frame/10);
     if(dist > 0 && dist >= lastQuestionDist + 100) {
         gameState = 'BOSS';
+        bossTimer = 9;
         let pick = collegeEng[Math.floor(Math.random()*collegeEng.length)];
         document.getElementById('engQuestion').innerText = pick.q;
         currentAns = pick.a.toLowerCase();
@@ -262,8 +290,8 @@ function update() {
         document.getElementById('bossMenu').classList.remove('hidden');
         document.getElementById('mobileControlBar').classList.add('hidden');
         isPressed = false;
+        setTimeout(() => document.getElementById('engInput').focus(), 100);
     }
-
     document.getElementById('dist').innerText = dist;
     document.getElementById('coinCount').innerText = wallet;
     document.getElementById('curLvlDisp').innerText = selectedLvl;
@@ -283,16 +311,13 @@ function die(msg, isEng = false) {
 function draw() {
     ctx.fillStyle = "#fdfaf0";
     ctx.fillRect(0, 0, w, h);
-    
     ctx.strokeStyle = "#d1d1d1"; ctx.lineWidth = 1;
     for(let i=0; i<h; i+=40) { ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(w, i); ctx.stroke(); }
     ctx.strokeStyle = "#ffb3b3"; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(80, 0); ctx.lineTo(80, h); ctx.stroke();
-    
     ctx.strokeStyle = "#444"; ctx.lineWidth = 3; ctx.beginPath();
     trail.forEach((p, i) => { if(i===0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
     ctx.stroke();
-    
     obstacles.forEach(o => {
         ctx.fillStyle = "#ff9999"; ctx.fillRect(o.x, o.y, o.w, o.h);
         ctx.strokeStyle = "#222"; ctx.lineWidth = 3; ctx.strokeRect(o.x, o.y, o.w, o.h);
@@ -304,7 +329,6 @@ function draw() {
         ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.arc(c.x, c.y, 11, 0, 7); ctx.fill();
         ctx.strokeStyle = "#000"; ctx.stroke();
     });
-
     if(player) {
         ctx.save();
         ctx.translate(player.x, player.y);
@@ -345,6 +369,7 @@ document.getElementById('menuBtn').onclick = () => {
     initGame();
 };
 document.getElementById('bossSubmitBtn').onclick = checkEnglish;
+document.getElementById('engInput').onkeydown = e => { if(e.key === 'Enter') checkEnglish(); };
 
 window.onkeydown = e => { if(e.code === 'Space' || e.code === 'ArrowUp') isPressed = true; };
 window.onkeyup = e => { if(e.code === 'Space' || e.code === 'ArrowUp') isPressed = false; };
