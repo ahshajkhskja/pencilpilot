@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>PENCIL PILOT</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Architects+Daughter&display=swap');
+        body { margin: 0; overflow: hidden; background: #fdfaf0; font-family: 'Architects Daughter', cursive; user-select: none; touch-action: none; }
+        canvas { display: block; }
+        #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+        .menu { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #fff; padding: 25px; border: 5px solid #222; box-shadow: 10px 10px 0px #222; pointer-events: auto; text-align: center; width: 85%; max-width: 450px; border-radius: 5px; }
+        .hidden { display: none !important; }
+        .btn { background: #fff; border: 3px solid #222; padding: 12px; font-family: 'Architects Daughter'; cursor: pointer; margin: 8px 0; width: 100%; box-shadow: 5px 5px 0px #222; font-weight: bold; font-size: 1.2rem; transition: 0.1s; }
+        .btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0px #222; }
+        #stats { position: absolute; top: 20px; left: 20px; background: white; padding: 10px; border: 3px solid #222; box-shadow: 4px 4px 0px #222; font-size: 1rem; }
+        .bar { width: 120px; height: 12px; border: 2px solid #222; background: #eee; margin-top: 5px; }
+        #sharpFill { width: 100%; height: 100%; background: #fbbf24; }
+        #mobileControlBar { position: absolute; bottom: 0; left: 0; width: 100%; height: 140px; background: rgba(0,0,0,0.05); border-top: 3px dashed #222; pointer-events: auto; display: flex; align-items: center; justify-content: center; }
+        #mobileBtn { width: 90%; height: 100px; background: #fff; border: 4px solid #222; border-radius: 15px; box-shadow: 0 6px 0 #222; font-family: 'Architects Daughter'; font-size: 1.8rem; font-weight: bold; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+        .shop-grid, .level-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 15px; max-height: 250px; overflow-y: auto; padding: 5px; }
+        .shop-item, .lvl-item { border: 3px solid #222; padding: 10px; cursor: pointer; background: #fff; font-weight: bold; text-align: center; }
+        .selected { background: #fff5d7 !important; border-style: dashed; }
+        .locked { opacity: 0.4; pointer-events: none; }
+        #engInput { font-size: 1.5rem; width: 80%; padding: 10px; border: 3px solid #222; margin: 15px 0; font-family: 'Architects Daughter'; text-align: center; pointer-events: auto; }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <div id="stats" class="hidden">
+        LVL: <span id="curLvlDisp">1</span> | DIST: <span id="dist">0</span>m<br>
+        COINS: <span id="coinCount">0</span>
+        <div class="bar"><div id="sharpFill"></div></div>
+    </div>
+
+    <div id="mainMenu" class="menu">
+        <h1 style="font-size: 2.5rem; margin: 0;">PENCIL PILOT</h1>
+        <p>WALLET: <span id="walletDisp">0</span> | MAX LVL: <span id="maxLvlDisp">1</span></p>
+        <button class="btn" id="playBtn">PLAY LEVEL <span id="selectedLvlTxt">1</span></button>
+        <button class="btn" id="lvlMenuBtn">LEVELS</button>
+        <button class="btn" id="shopBtn">SHOP</button>
+    </div>
+
+    <div id="levelsMenu" class="menu hidden">
+        <h2>SELECT LEVEL</h2>
+        <div class="level-grid" id="levelGrid"></div>
+        <button class="btn" id="lvlBackBtn">BACK</button>
+    </div>
+
+    <div id="shopMenu" class="menu hidden">
+        <h2>STATIONERY SHOP</h2>
+        <div class="shop-grid" id="shopGrid"></div>
+        <button class="btn" id="shopBackBtn">BACK</button>
+    </div>
+
+    <div id="bossMenu" class="menu hidden">
+        <h2 style="color:red">COLLEGE CHECKPOINT</h2>
+        <p id="engQuestion" style="font-size:1.1rem; font-weight:bold;"></p>
+        <input type="text" id="engInput" placeholder="TYPE ANSWER..." autocomplete="off">
+        <button class="btn" id="bossSubmitBtn">VERIFY</button>
+    </div>
+
+    <div id="deathMenu" class="menu hidden">
+        <h1 id="deathTitle">CRASHED</h1>
+        <p id="deathMsg"></p>
+        <button class="btn" id="retryBtn">RETRY</button>
+        <button class="btn" id="menuBtn">MAIN MENU</button>
+    </div>
+
+    <div id="mobileControlBar" class="hidden">
+        <div id="mobileBtn">PUSH</div>
+    </div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let w, h, player, trail, obstacles, items, coins;
+let gameState = 'MENU';
+let wallet = parseInt(localStorage.getItem('pp_coins_v3')) || 0;
+let unlockedSkins = JSON.parse(localStorage.getItem('pp_skins_v3')) || ['Classic'];
+let currentSkin = localStorage.getItem('pp_curSkin_v3') || 'Classic';
+let maxUnlockedLvl = parseInt(localStorage.getItem('pp_maxLvl_v3')) || 1;
+let selectedLvl = 1;
+let lastQuestionDist = 0, frame = 0, currentAns = "", isPressed = false;
+
+const skins = {
+    'Classic': { color: '#fbbf24', tip: '#ffdbac', price: 0 },
+    'Blue Ink': { color: '#3b82f6', tip: '#cbd5e1', price: 100 },
+    'Red Pen': { color: '#ef4444', tip: '#fca5a5', price: 250 },
+    'Executive': { color: '#111827', tip: '#e5e7eb', price: 1000 },
+    'Solid Gold': { color: '#facc15', tip: '#fef08a', price: 2500 }
+};
+
+const collegeEng = [
+    {q: "Synonym of 'Ephemeral'?", a: "short-lived"},
+    {q: "Word that mimics a sound?", a: "onomatopoeia"},
+    {q: "Antonym of 'Abundant'?", a: "scarce"},
+    {q: "Compare using 'like' or 'as'?", a: "simile"},
+    {q: "Synonym of 'Loquacious'?", a: "talkative"},
+    {q: "Exaggeration not literal?", a: "hyperbole"},
+    {q: "Main character of a story?", a: "protagonist"},
+    {q: "Synonym of 'Pragmatic'?", a: "practical"},
+    {q: "Choice and use of words?", a: "diction"},
+    {q: "Indirect reference to a thing?", a: "allusion"},
+    {q: "Opposite of 'Benevolent'?", a: "malevolent"},
+    {q: "Someone who hates humanity?", a: "misanthrope"},
+    {q: "Synonym of 'Meticulous'?", a: "thorough"},
+    {q: "Represent abstract ideas?", a: "allegory"},
+    {q: "To study something in detail?", a: "analyze"}
+];
+
+function initGame() {
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+    
+    player = { 
+        x: 120, 
+        y: h / 3, 
+        vy: 0, 
+        gravity: 0.24, 
+        lift: -0.62, 
+        sharp: 100, 
+        skin: skins[currentSkin] || skins['Classic'] 
+    };
+    
+    trail = []; 
+    obstacles = []; 
+    items = []; 
+    coins = [];
+    frame = 0;
+    lastQuestionDist = 0;
+    isPressed = false;
+    
+    document.getElementById('walletDisp').innerText = wallet;
+    document.getElementById('maxLvlDisp').innerText = maxUnlockedLvl;
+    document.getElementById('selectedLvlTxt').innerText = selectedLvl;
+}
+
+function startGame() {
+    initGame();
+    gameState = 'PLAY';
+    document.querySelectorAll('.menu').forEach(m => m.classList.add('hidden'));
+    document.getElementById('stats').classList.remove('hidden');
+    if('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+        document.getElementById('mobileControlBar').classList.remove('hidden');
+    }
+}
+
+function renderLevelGrid() {
+    const grid = document.getElementById('levelGrid');
+    grid.innerHTML = '';
+    for(let i=1; i<=20; i++) {
+        let d = document.createElement('div');
+        d.className = `lvl-item ${i <= maxUnlockedLvl ? '' : 'locked'} ${i === selectedLvl ? 'selected' : ''}`;
+        d.innerText = i;
+        if(i <= maxUnlockedLvl) {
+            d.onclick = () => { 
+                selectedLvl = i; 
+                document.getElementById('selectedLvlTxt').innerText = i;
+                renderLevelGrid(); 
+            };
+        }
+        grid.appendChild(d);
+    }
+}
+
+function openShop() {
+    document.querySelectorAll('.menu').forEach(m => m.classList.add('hidden'));
+    document.getElementById('shopMenu').classList.remove('hidden');
+    const grid = document.getElementById('shopGrid');
+    grid.innerHTML = '';
+    for(let s in skins) {
+        let isU = unlockedSkins.includes(s);
+        let div = document.createElement('div');
+        div.className = `shop-item ${isU ? '' : 'locked'} ${currentSkin === s ? 'selected' : ''}`;
+        div.innerHTML = `<strong>${s}</strong><br>${isU ? 'OWN' : skins[s].price + ' C'}`;
+        div.onclick = () => {
+            if(isU) { currentSkin = s; saveData(); openShop(); }
+            else if(wallet >= skins[s].price) { wallet -= skins[s].price; unlockedSkins.push(s); currentSkin = s; saveData(); openShop(); }
+        };
+        grid.appendChild(div);
+    }
+}
+
+function saveData() {
+    localStorage.setItem('pp_coins_v3', wallet);
+    localStorage.setItem('pp_skins_v3', JSON.stringify(unlockedSkins));
+    localStorage.setItem('pp_curSkin_v3', currentSkin);
+    localStorage.setItem('pp_maxLvl_v3', maxUnlockedLvl);
+}
+
+function checkEnglish() {
+    let ans = document.getElementById('engInput').value.toLowerCase().trim();
+    if(ans === currentAns) {
+        gameState = 'PLAY';
+        lastQuestionDist = Math.floor(frame/10);
+        document.getElementById('bossMenu').classList.add('hidden');
+        if('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+            document.getElementById('mobileControlBar').classList.remove('hidden');
+        }
+        player.sharp = 100;
+        if(Math.floor(frame/10) > selectedLvl * 500) {
+            if(selectedLvl === maxUnlockedLvl) maxUnlockedLvl++;
+            saveData();
+        }
+    } else {
+        selectedLvl = Math.max(1, selectedLvl - 1);
+        maxUnlockedLvl = Math.max(1, maxUnlockedLvl - 1);
+        die("ACADEMIC FAILURE (-1 LVL)", true);
+    }
+}
+
+function update() {
+    if(gameState !== 'PLAY') return;
+    frame++;
+    if(isPressed) player.vy += player.lift;
+    player.vy += player.gravity;
+    player.vy *= 0.98;
+    player.y += player.vy;
+
+    let limit = h - (document.getElementById('mobileControlBar').classList.contains('hidden') ? 0 : 140);
+    if(player.y < 0 || player.y > limit) die("OUT OF BOUNDS");
+
+    trail.push({ x: player.x, y: player.y });
+    if(trail.length > 50) trail.shift();
+
+    let speed = 4 + (selectedLvl * 0.6);
+    if(frame % 80 === 0) obstacles.push({ x: w + 60, y: Math.random()*(limit-150), w: 50, h: 80 + Math.random()*120 });
+    if(frame % 180 === 0) items.push({ x: w + 60, y: Math.random()*(limit-50) });
+    if(frame % 40 === 0) coins.push({ x: w + 60, y: Math.random()*(limit-50) });
+
+    obstacles.forEach((o, i) => {
+        o.x -= speed;
+        if(player.x+15 > o.x && player.x-15 < o.x+o.w && player.y+15 > o.y && player.y-15 < o.y+o.h) die("CRASHED");
+        if(o.x < -100) obstacles.splice(i, 1);
+    });
+
+    items.forEach((it, i) => {
+        it.x -= speed;
+        if(Math.hypot(player.x-it.x, player.y-it.y) < 35) { player.sharp = Math.min(100, player.sharp+40); items.splice(i, 1); }
+        if(it.x < -100) items.splice(i, 1);
+    });
+
+    coins.forEach((c, i) => {
+        c.x -= speed;
+        if(Math.hypot(player.x-c.x, player.y-c.y) < 35) { wallet++; coins.splice(i, 1); }
+        if(c.x < -100) coins.splice(i, 1);
+    });
+
+    player.sharp -= 0.028;
+    if(player.sharp <= 0) die("DULL TIP");
+
+    let dist = Math.floor(frame/10);
+    if(dist > 0 && dist >= lastQuestionDist + 100) {
+        gameState = 'BOSS';
+        let pick = collegeEng[Math.floor(Math.random()*collegeEng.length)];
+        document.getElementById('engQuestion').innerText = pick.q;
+        currentAns = pick.a.toLowerCase();
+        document.getElementById('engInput').value = "";
+        document.getElementById('bossMenu').classList.remove('hidden');
+        document.getElementById('mobileControlBar').classList.add('hidden');
+        isPressed = false;
+    }
+
+    document.getElementById('dist').innerText = dist;
+    document.getElementById('coinCount').innerText = wallet;
+    document.getElementById('curLvlDisp').innerText = selectedLvl;
+    document.getElementById('sharpFill').style.width = player.sharp + "%";
+}
+
+function die(msg, isEng = false) {
+    gameState = 'DEAD';
+    saveData();
+    document.getElementById('deathMenu').classList.remove('hidden');
+    document.getElementById('bossMenu').classList.add('hidden');
+    document.getElementById('mobileControlBar').classList.add('hidden');
+    document.getElementById('deathTitle').innerText = isEng ? "EXPELLED" : "CRASHED";
+    document.getElementById('deathMsg').innerText = msg;
+}
+
+function draw() {
+    ctx.fillStyle = "#fdfaf0";
+    ctx.fillRect(0, 0, w, h);
+    
+    ctx.strokeStyle = "#d1d1d1"; ctx.lineWidth = 1;
+    for(let i=0; i<h; i+=40) { ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(w, i); ctx.stroke(); }
+    ctx.strokeStyle = "#ffb3b3"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(80, 0); ctx.lineTo(80, h); ctx.stroke();
+    
+    ctx.strokeStyle = "#444"; ctx.lineWidth = 3; ctx.beginPath();
+    trail.forEach((p, i) => { if(i===0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+    ctx.stroke();
+    
+    obstacles.forEach(o => {
+        ctx.fillStyle = "#ff9999"; ctx.fillRect(o.x, o.y, o.w, o.h);
+        ctx.strokeStyle = "#222"; ctx.lineWidth = 3; ctx.strokeRect(o.x, o.y, o.w, o.h);
+    });
+    items.forEach(it => {
+        ctx.fillStyle = "#3498db"; ctx.beginPath(); ctx.arc(it.x, it.y, 14, 0, 7); ctx.fill(); ctx.stroke();
+    });
+    coins.forEach(c => {
+        ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.arc(c.x, c.y, 11, 0, 7); ctx.fill();
+        ctx.strokeStyle = "#000"; ctx.stroke();
+    });
+
+    if(player) {
+        ctx.save();
+        ctx.translate(player.x, player.y);
+        ctx.rotate(player.vy * 0.12);
+        ctx.fillStyle = player.skin.color;
+        ctx.fillRect(-28, -9, 38, 18);
+        ctx.strokeStyle = "#222"; ctx.lineWidth = 2; ctx.strokeRect(-28, -9, 38, 18);
+        ctx.fillStyle = player.skin.tip;
+        ctx.beginPath(); ctx.moveTo(10, -9); ctx.lineTo(28, 0); ctx.lineTo(10, 9); ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#222";
+        ctx.beginPath(); ctx.moveTo(21, -3); ctx.lineTo(28, 0); ctx.lineTo(21, 3); ctx.fill();
+        ctx.restore();
+    }
+}
+
+document.getElementById('playBtn').onclick = startGame;
+document.getElementById('lvlMenuBtn').onclick = () => {
+    document.getElementById('mainMenu').classList.add('hidden');
+    document.getElementById('levelsMenu').classList.remove('hidden');
+    renderLevelGrid();
+};
+document.getElementById('lvlBackBtn').onclick = () => {
+    document.getElementById('levelsMenu').classList.add('hidden');
+    document.getElementById('mainMenu').classList.remove('hidden');
+};
+document.getElementById('retryBtn').onclick = startGame;
+document.getElementById('shopBtn').onclick = openShop;
+document.getElementById('shopBackBtn').onclick = () => { 
+    document.getElementById('shopMenu').classList.add('hidden'); 
+    document.getElementById('mainMenu').classList.remove('hidden'); 
+};
+document.getElementById('menuBtn').onclick = () => {
+    gameState = 'MENU';
+    document.querySelectorAll('.menu').forEach(m => m.classList.add('hidden'));
+    document.getElementById('mainMenu').classList.remove('hidden');
+    document.getElementById('stats').classList.add('hidden');
+    initGame();
+};
+document.getElementById('bossSubmitBtn').onclick = checkEnglish;
+
+window.onkeydown = e => { if(e.code === 'Space' || e.code === 'ArrowUp') isPressed = true; };
+window.onkeyup = e => { if(e.code === 'Space' || e.code === 'ArrowUp') isPressed = false; };
+
+const mobileControl = document.getElementById('mobileBtn');
+mobileControl.onpointerdown = e => { e.preventDefault(); isPressed = true; };
+mobileControl.onpointerup = e => { e.preventDefault(); isPressed = false; };
+mobileControl.onpointerleave = e => { e.preventDefault(); isPressed = false; };
+
+function loop() { 
+    update(); 
+    draw(); 
+    requestAnimationFrame(loop); 
+}
+
+window.onload = () => {
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+    initGame();
+    loop();
+};
+
+window.onresize = () => { 
+    w = canvas.width = window.innerWidth; 
+    h = canvas.height = window.innerHeight; 
+};
+</script>
+</body>
+</html>
